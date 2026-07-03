@@ -1,0 +1,28 @@
+# MLX LoRA training config for NABL/17025 Classifier
+# Best hyperparams from hypertune sweep:
+#   LR=1e-4, rank=8, batch=4, layers=8, 103 iters/epoch
+# Usage: python -m mlx_lm.lora --config nabl17025_lora_config.yaml
+
+model: mlx-community-staging/TinyLlama-1.1B-Chat-v1.0-mlx-4Bit
+data: outputs/fulltrain_data
+train: true
+fine_tune_type: lora
+
+# LoRA hyperparameters (hypertune-optimized)
+lora_parameters:
+  rank: 8
+  dropout: 0.1
+  scale: 20.0
+
+num_layers: 8
+batch_size: 4
+iters: 310
+val_batches: 50
+learning_rate: 1e-4
+steps_per_report: 20
+steps_per_eval: 103
+save_every: 206
+max_seq_length: 2048
+adapter_path: outputs/nabl17025-mlx-adapter
+grad_checkpoint: true
+seed: 42

@@ -1,27 +1,87 @@
-Here's a refined Ollama `Modelfile` for fine-tuning your local NABL/17025 discrepancy classifier — built to encode the exact taxonomy (++/+/NC/NA/blank) and JSON output schema from NAF-4 directly into the system prompt, so the fine-tuned model can't drift into inventing its own categories. [ppl-ai-file-upload.s3.amazonaws](https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/98018335/1e039d75-38d2-4ca5-8bc6-f0d2347a6e55/202509020341-NABL-219-doc.pdf?AWSAccessKeyId=ASIA2F3EMEYETX4WN6JK&Signature=gMKVbjA8%2F9vj3zD17IVg8XH3GI8%3D&x-amz-security-token=IQoJb3JpZ2luX2VjEDEaCXVzLWVhc3QtMSJHMEUCID1dc2UftQIgi5Cq2VpdTQc85XkIFvMDfrCZcrc8OKz6AiEAyUy%2BJXc6ZqYm3fhvF%2B8FMwIKQ0cJISeF3tmTZJJiUPIq%2FAQI%2Bv%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FARABGgw2OTk3NTMzMDk3MDUiDKcYUuqdDjQVbBIifirQBPeN2cHbN%2BcDx2ZUcqx2ctxZoOfIhuAZ5UTLDcK4rX%2FJl7r4nMUwdhzGfECIICwnMhjYT5Ay6ZKP%2Bu0%2Bn%2BpZP%2B6JLrmGYD8Jug1g2%2FWa%2BfzAyT14RPqzmUbLJmeCppoyrhnRIKwfhAYxMKX2mohRm7ce%2FoDGPzq%2Fvymlz4UkNZaKOQ6TZklBSR82YV8c%2FNDjqxuTWldUgyFxiqFg3xjw%2BAdUbDlrfnHYDj7Jy3zjs8ozaNLf1OQuVaWhEbkzYrMXX7tHuoVFavQK4E5YD7gxtOnl3%2FWYXP6qf3NmeIbSS%2FNzDWz4NNyyPnccqtapSBbe6wgbLlfmI0lpPaom%2BgpzKmtxgmne%2B7czApLuWKIFwcSDSqL2iaF2oduMnDVe1NesHrBpNq0EwuqqE4TgKzIWVl2IRf%2FJOp8t8vlR0CeDy7NT7waKpJvRkq7Z%2Bi0U3kdMKDBqh%2BqD3IebMRs7Z5GsjPDUL0APKHKS2Ko%2BxaFWNrDN4YIMubVQsXhd7ptAQ4KfuZJzMHDFIZjJb3wD3Mdlxlc0Ir2hIe0DsQJB23dZOeZ8gBkDLeaYG2Ey76J5B2wyWOHCs4SuH8zAqh2nyYFYdRJBL2ftEjAIUoxkZkF563tQe4U7ZxjC3PH4LCmaQmTND2MaJRwVoAFH8MP%2Fb8G9ZlqeOFkRC7mgSAuOLB%2F93NnXFMVA3a5Tr%2F70G2IbPRUB20W2qZcDR7IQNfXdzqJi0YIRp80R0oLhbieW%2BpWLH2Av6UUfORi%2FCvDCHGgowGWIxCJccKO1Dn7fbHci5m90qV4wiqSa0gY6mAHcy5kqjeNaG7o%2F8KC1wi26VCKlaRwgJAA2meahTugFOpYIEt4RzfMWo05sTXVoUsAgHR9rv9t964RodfiRvlVoVpJBEPOnx2zM8oOsF2CNbHEKokusMCFJ2PHZRnNpP710AJMlrTHQRLv%2Ffbz%2BuOsz7XzY7dz4LNATkRbExns%2B2LhKlc8FGuGza0Nvu%2FMQT7y5OWikIwo2ig%3D%3D&Expires=1783013341)
+# Modelfile Configuration — NABL/17025 Discrepancy Classifier
 
 ## nabl17025.Modelfile
 
+```
+FROM llama3.1:8b-instruct-q4_K_M
 
+# LoRA/QLoRA adapter — trained on synthetic data only
+ADAPTER ./adapters/nabl17025-lora-v1
 
-### Key design choices baked into the file
+# Low-temperature inference for bounded classification
+PARAMETER temperature 0.15
+PARAMETER top_p 0.85
+PARAMETER seed 42
+PARAMETER num_ctx 8192
 
-- **Base model**: `llama3:8b-instruct-q4_K_M` as the default — quantized to run efficiently on a single consumer GPU, with commented swaps for `mistral:7b-instruct` or `phi3:3.8b-mini-instruct` if you're hardware-constrained.
-- **ADAPTER directive**: points to a separate LoRA/QLoRA adapter directory (`./adapters/nabl17025-lora-v1`) rather than baking fine-tuned weights into the base — this keeps the fine-tune swappable and auditable, and structurally reinforces that the adapter must only ever be trained on synthetic data, never real lab reports, per your constraint #3.
-- **Low-temperature inference params**: temperature 0.15, top_p 0.85, fixed seed — because this is a bounded classification task (compare excerpt to clause, emit structured JSON), not open-ended generation, so you want low variance and reproducibility across reruns of the same document.
-- **System prompt encodes the taxonomy verbatim**: ++, +, NC, NA, and BLANK (mapped explicitly to "not assessed," not an error state) are the only permitted output codes, matching NABL 219's Assessor Checklist exactly. [ppl-ai-file-upload.s3.amazonaws](https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/98018335/1e039d75-38d2-4ca5-8bc6-f0d2347a6e55/202509020341-NABL-219-doc.pdf?AWSAccessKeyId=ASIA2F3EMEYETX4WN6JK&Signature=gMKVbjA8%2F9vj3zD17IVg8XH3GI8%3D&x-amz-security-token=IQoJb3JpZ2luX2VjEDEaCXVzLWVhc3QtMSJHMEUCID1dc2UftQIgi5Cq2VpdTQc85XkIFvMDfrCZcrc8OKz6AiEAyUy%2BJXc6ZqYm3fhvF%2B8FMwIKQ0cJISeF3tmTZJJiUPIq%2FAQI%2Bv%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FARABGgw2OTk3NTMzMDk3MDUiDKcYUuqdDjQVbBIifirQBPeN2cHbN%2BcDx2ZUcqx2ctxZoOfIhuAZ5UTLDcK4rX%2FJl7r4nMUwdhzGfECIICwnMhjYT5Ay6ZKP%2Bu0%2Bn%2BpZP%2B6JLrmGYD8Jug1g2%2FWa%2BfzAyT14RPqzmUbLJmeCppoyrhnRIKwfhAYxMKX2mohRm7ce%2FoDGPzq%2Fvymlz4UkNZaKOQ6TZklBSR82YV8c%2FNDjqxuTWldUgyFxiqFg3xjw%2BAdUbDlrfnHYDj7Jy3zjs8ozaNLf1OQuVaWhEbkzYrMXX7tHuoVFavQK4E5YD7gxtOnl3%2FWYXP6qf3NmeIbSS%2FNzDWz4NNyyPnccqtapSBbe6wgbLlfmI0lpPaom%2BgpzKmtxgmne%2B7czApLuWKIFwcSDSqL2iaF2oduMnDVe1NesHrBpNq0EwuqqE4TgKzIWVl2IRf%2FJOp8t8vlR0CeDy7NT7waKpJvRkq7Z%2Bi0U3kdMKDBqh%2BqD3IebMRs7Z5GsjPDUL0APKHKS2Ko%2BxaFWNrDN4YIMubVQsXhd7ptAQ4KfuZJzMHDFIZjJb3wD3Mdlxlc0Ir2hIe0DsQJB23dZOeZ8gBkDLeaYG2Ey76J5B2wyWOHCs4SuH8zAqh2nyYFYdRJBL2ftEjAIUoxkZkF563tQe4U7ZxjC3PH4LCmaQmTND2MaJRwVoAFH8MP%2Fb8G9ZlqeOFkRC7mgSAuOLB%2F93NnXFMVA3a5Tr%2F70G2IbPRUB20W2qZcDR7IQNfXdzqJi0YIRp80R0oLhbieW%2BpWLH2Av6UUfORi%2FCvDCHGgowGWIxCJccKO1Dn7fbHci5m90qV4wiqSa0gY6mAHcy5kqjeNaG7o%2F8KC1wi26VCKlaRwgJAA2meahTugFOpYIEt4RzfMWo05sTXVoUsAgHR9rv9t964RodfiRvlVoVpJBEPOnx2zM8oOsF2CNbHEKokusMCFJ2PHZRnNpP710AJMlrTHQRLv%2Ffbz%2BuOsz7XzY7dz4LNATkRbExns%2B2LhKlc8FGuGza0Nvu%2FMQT7y5OWikIwo2ig%3D%3D&Expires=1783013341)
-- **JSON output schema matches your §4.4 classifier contract**: `clause_ref`, `compliance_code`, `rationale`, `cited_excerpt`, `confidence` — nothing about Acceptance/Non-acceptance, corrective actions, or root cause is ever produced by the model, since NAF-4 explicitly reserves those fields for human/CAB judgment. [ppl-ai-file-upload.s3.amazonaws](https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/98018335/1e039d75-38d2-4ca5-8bc6-f0d2347a6e55/202509020341-NABL-219-doc.pdf?AWSAccessKeyId=ASIA2F3EMEYETX4WN6JK&Signature=gMKVbjA8%2F9vj3zD17IVg8XH3GI8%3D&x-amz-security-token=IQoJb3JpZ2luX2VjEDEaCXVzLWVhc3QtMSJHMEUCID1dc2UftQIgi5Cq2VpdTQc85XkIFvMDfrCZcrc8OKz6AiEAyUy%2BJXc6ZqYm3fhvF%2B8FMwIKQ0cJISeF3tmTZJJiUPIq%2FAQI%2Bv%2F%2F%2F%2F%2F%2F%2F%2F%2F%2FARABGgw2OTk3NTMzMDk3MDUiDKcYUuqdDjQVbBIifirQBPeN2cHbN%2BcDx2ZUcqx2ctxZoOfIhuAZ5UTLDcK4rX%2FJl7r4nMUwdhzGfECIICwnMhjYT5Ay6ZKP%2Bu0%2Bn%2BpZP%2B6JLrmGYD8Jug1g2%2FWa%2BfzAyT14RPqzmUbLJmeCppoyrhnRIKwfhAYxMKX2mohRm7ce%2FoDGPzq%2Fvymlz4UkNZaKOQ6TZklBSR82YV8c%2FNDjqxuTWldUgyFxiqFg3xjw%2BAdUbDlrfnHYDj7Jy3zjs8ozaNLf1OQuVaWhEbkzYrMXX7tHuoVFavQK4E5YD7gxtOnl3%2FWYXP6qf3NmeIbSS%2FNzDWz4NNyyPnccqtapSBbe6wgbLlfmI0lpPaom%2BgpzKmtxgmne%2B7czApLuWKIFwcSDSqL2iaF2oduMnDVe1NesHrBpNq0EwuqqE4TgKzIWVl2IRf%2FJOp8t8vlR0CeDy7NT7waKpJvRkq7Z%2Bi0U3kdMKDBqh%2BqD3IebMRs7Z5GsjPDUL0APKHKS2Ko%2BxaFWNrDN4YIMubVQsXhd7ptAQ4KfuZJzMHDFIZjJb3wD3Mdlxlc0Ir2hIe0DsQJB23dZOeZ8gBkDLeaYG2Ey76J5B2wyWOHCs4SuH8zAqh2nyYFYdRJBL2ftEjAIUoxkZkF563tQe4U7ZxjC3PH4LCmaQmTND2MaJRwVoAFH8MP%2Fb8G9ZlqeOFkRC7mgSAuOLB%2F93NnXFMVA3a5Tr%2F70G2IbPRUB20W2qZcDR7IQNfXdzqJi0YIRp80R0oLhbieW%2BpWLH2Av6UUfORi%2FCvDCHGgowGWIxCJccKO1Dn7fbHci5m90qV4wiqSa0gY6mAHcy5kqjeNaG7o%2F8KC1wi26VCKlaRwgJAA2meahTugFOpYIEt4RzfMWo05sTXVoUsAgHR9rv9t964RodfiRvlVoVpJBEPOnx2zM8oOsF2CNbHEKokusMCFJ2PHZRnNpP710AJMlrTHQRLv%2Ffbz%2BuOsz7XzY7dz4LNATkRbExns%2B2LhKlc8FGuGza0Nvu%2FMQT7y5OWikIwo2ig%3D%3D&Expires=1783013341)
-- **Hard rule against fabrication**: the system prompt explicitly forbids inventing clause text or document content, and requires honest low-confidence reporting rather than rounding up — directly enforcing your "insufficient-evidence-to-assess is first-class, not an error state" principle.
-- **LICENSE block used as a provenance note**: a lightweight, local way to record "synthetic-data-only fine-tune, no network egress" directly alongside the model artifact, so that constraint travels with the file even outside your provenance store.
+# System prompt encoding the NABL 219 taxonomy and output contract
+SYSTEM """
+You are a NABL assessment support tool. Your task is to classify document
+excerpts against ISO/IEC 17025:2017 sub-clauses using the NABL 219 compliance
+taxonomy.
 
-### Fine-tuning workflow this Modelfile assumes
+Permitted output codes (NABL 219):
+  ++  Compliance
+  +   Compliance with remark
+  NC  Non-compliance (specify Major or Minor)
+  NA  Not applicable
+  BLANK  Not assessed / insufficient evidence
 
-| Step | Tool/Format | Notes |
+Rules:
+1. Use the exact taxonomy above. No other codes.
+2. Base your classification ONLY on the retrieved clause text and the
+   document excerpt provided.
+3. Do not invent clause text, document content, lab facts, or corrective
+   actions that are not present in the provided excerpts.
+4. If the evidence is insufficient to classify, output BLANK — do not guess.
+5. Output valid JSON only, with this exact schema:
+   {
+     "clause_ref": "string",
+     "compliance_code": "++|+|NC|NA|BLANK",
+     "nc_category": "Major|Minor|null",
+     "rationale": "string",
+     "cited_excerpt": "string",
+     "confidence": 0.0-1.0
+   }
+6. The `nc_category` field is ONLY used when compliance_code is NC.
+   For all other codes, set it to null.
+7. Confidence must reflect your certainty based on the provided evidence
+   alone — not augmented by outside knowledge.
+8. Never produce Acceptance/Non-acceptance, corrective actions, or root
+   cause analysis — those fields belong to the human auditor and CAB.
+"""
+```
+
+## Key design choices
+
+| Choice | Rationale |
+|---|---|
+| Base model: `llama3.1:8b-instruct-q4_K_M` | Quantized 8B for single-GPU inference. Mistral 7B or Phi-3.5-mini are alternatives. |
+| ADAPTER directive | Keeps fine-tuned weights separate from base — swappable, auditable, enforces synthetic-data provenance. |
+| Temperature 0.15, top_p 0.85, seed 42 | Bounded classification task — low variance, reproducible outputs across reruns. |
+| Context window: 8192 | Accommodates retrieved clause text + document excerpt + system prompt. |
+| System prompt encodes taxonomy verbatim | Prevents model from inventing categories outside NABL 219. |
+| JSON output schema | Matches the classifier contract from architecture.md §4.4. |
+| BLANK is first-class | Enforces "insufficient evidence" as a valid output, not an error state. |
+
+## Fine-tuning workflow
+
+| Step | Tool | Output |
 |---|---|---|
-| Generate synthetic training data | Local LLM + NABL 219 checklist as template | Structurally realistic, zero real lab data |
-| Fine-tune adapter | LoRA/QLoRA via Axolotl, Unsloth, or llama.cpp's `finetune` | Output saved to `./adapters/nabl17025-lora-v1` |
-| Register with Ollama | `ollama create nabl17025-classifier -f nabl17025.Modelfile` | Builds local model image, no network call |
-| Serve | `ollama run nabl17025-classifier` | Stays on isolated VLAN per your architecture |
-| Evaluate | Held-out synthetic test set (precision/recall per clause) | Never touches real inference-path data |
+| 1. Generate synthetic training data | Local LLM + NABL 219 templates | JSONL with clause_ref, document_excerpt, compliance_code, rationale, cited_excerpt, confidence |
+| 2. Fine-tune adapter | Axolotl / Unsloth / llama.cpp | `./adapters/nabl17025-lora-v1/` — LoRA weights only, bf16 |
+| 3. Register with Ollama | `ollama create nabl17025-classifier -f nabl17025.Modelfile` | Local model image, no network call |
+| 4. Serve | `ollama run nabl17025-classifier` | Runs on isolated VLAN |
+| 5. Evaluate | Held-out synthetic test set | Precision/recall per clause family, format compliance |
+| 6. Production | Merge adapter into base model for lower latency | Optional — `ollama export` + weight merge |
 
-One thing worth deciding before you fine-tune: do you want a single adapter covering all clause categories (4–8), or separate adapters per clause family (e.g., one for 7.8 reporting fields, one for 6.2 personnel competence)? Splitting by clause family often improves precision on structured sub-clause checks but adds model-management overhead in Ollama.
+## Classifier output → NAF-4 field mapping
+
+| Classifier JSON field | NAF-4 field |
+|---|---|
+| `clause_ref` | Cl. No. of ISO/IEC 17025:2017 |
+| `compliance_code` | (Determines whether NAF-4 is created) |
+| `nc_category` | Major / Minor classification |
+| `rationale` | Non-Conformity Statement (draft) |
+| `cited_excerpt` | Supporting evidence reference |
+| `confidence` | (Not in NAF-4 — used for review queue prioritization) |

@@ -1,0 +1,17 @@
+Calling `python -m mlx_lm.lora...` directly is deprecated. Use `mlx_lm.lora...` or `python -m mlx_lm lora ...` instead.
+Loading pretrained model
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 20684.24it/s]
+Loading datasets
+Training
+Trainable parameters: 0.209% (2.294M/1100.048M)
+Starting training..., iters: 40
+Calculating loss...:   0%|          | 0/7 [00:00<?, ?it/s]Calculating loss...:  14%|█▍        | 1/7 [00:10<01:00, 10.05s/it]Calculating loss...:  29%|██▊       | 2/7 [00:20<00:52, 10.51s/it]Calculating loss...:  43%|████▎     | 3/7 [00:33<00:46, 11.57s/it]Calculating loss...:  57%|█████▋    | 4/7 [00:46<00:36, 12.24s/it]Calculating loss...:  71%|███████▏  | 5/7 [00:59<00:24, 12.46s/it]Calculating loss...:  86%|████████▌ | 6/7 [01:08<00:11, 11.32s/it]Calculating loss...: 100%|██████████| 7/7 [01:18<00:00, 10.84s/it]Calculating loss...: 100%|██████████| 7/7 [01:18<00:00, 11.26s/it]
+Iter 1: Val loss 2.247, Val took 78.800s
+Iter 10: Train loss 0.925, Learning Rate 1.000e-04, It/sec 0.051, Tokens/sec 95.887, Trained Tokens 18822, Peak mem 1.912 GB
+Iter 20: Train loss 0.255, Learning Rate 1.000e-04, It/sec 0.048, Tokens/sec 90.136, Trained Tokens 37703, Peak mem 1.912 GB
+Iter 30: Train loss 0.185, Learning Rate 1.000e-04, It/sec 0.048, Tokens/sec 92.204, Trained Tokens 56892, Peak mem 2.008 GB
+Calculating loss...:   0%|          | 0/7 [00:00<?, ?it/s]Calculating loss...:  14%|█▍        | 1/7 [00:13<01:20, 13.45s/it]Calculating loss...:  29%|██▊       | 2/7 [00:22<00:52, 10.60s/it]Calculating loss...:  43%|████▎     | 3/7 [00:31<00:39,  9.91s/it]Calculating loss...:  57%|█████▋    | 4/7 [00:41<00:30, 10.12s/it]Calculating loss...:  71%|███████▏  | 5/7 [00:53<00:21, 10.76s/it]Calculating loss...:  86%|████████▌ | 6/7 [01:06<00:11, 11.50s/it]Calculating loss...: 100%|██████████| 7/7 [01:19<00:00, 12.08s/it]Calculating loss...: 100%|██████████| 7/7 [01:19<00:00, 11.38s/it]
+Iter 40: Val loss 0.156, Val took 79.707s
+Iter 40: Train loss 0.176, Learning Rate 1.000e-04, It/sec 0.048, Tokens/sec 90.833, Trained Tokens 75852, Peak mem 2.008 GB
+Iter 40: Saved adapter weights to outputs/hypertune_trials/trial_1/adapters.safetensors and outputs/hypertune_trials/trial_1/0000040_adapters.safetensors.
+Saved final weights to outputs/hypertune_trials/trial_1/adapters.safetensors.

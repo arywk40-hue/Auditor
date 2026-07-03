@@ -1,33 +1,59 @@
-Here's the core tradeoff between a single unified adapter and per-clause-family adapters for your NABL 17025 classifier, given the specific shape of your task.
+# Adapter Strategy — Single vs Per-Clause-Family LoRA for NABL/17025 Classifier
 
-## The core tension
+## The core tradeoff
 
-A single multi-task LoRA adapter shares one small set of low-rank weights across all clause families (impartiality, personnel competence, facilities, reporting, management system), while separate adapters per clause family train independent weight deltas that get swapped in/out at inference time. Research on merging LoRAs shows that adapters trained on more dissimilar data tend to perform better when combined than adapters trained on very similar data, which is a useful signal for how to think about your clause families — some are more distinct than others. [arxiv](https://arxiv.org/html/2508.02978v1)
+A single multi-task LoRA adapter shares one small set of low-rank weights across all clause families (impartiality, personnel competence, facilities, reporting, management system), while separate adapters per clause family train independent weight deltas that get swapped in/out at inference time.
 
 ## Where a single adapter wins
 
-- Simpler serving: one Ollama model image, no runtime adapter-switching logic in your inference engine.
-- Lower ops overhead: one fine-tuning run, one evaluation set, one versioning story in your audit/provenance log.
-- Works well when clause families share underlying structure — many NABL 219 sub-clauses across 4-8 follow the same "state a requirement, check for documented evidence, classify ++/+/NC/NA/blank" pattern, so a shared representation may generalize fine. [emergentmind](https://www.emergentmind.com/topics/multi-task-qlora-fine-tuning)
-- Better choice for your v1 given your own §8 open question — you're not even sure yet whether v1 should cover just 7.8.3/7.8.4 (test reports, calibration certs) or the broader clause set, so a single adapter avoids premature specialization.
+- Simpler serving: one Ollama model image, no runtime adapter-switching.
+- Lower ops overhead: one fine-tuning run, one evaluation set, one versioning story.
+- Works well when clause families share underlying structure — most NABL 219 sub-clauses follow the same "state requirement → check evidence → classify ++/+/NC/NA/blank" pattern.
+- Better for v1 given that scope (7.8.3/7.8.4 only) is not yet finalized.
 
 ## Where per-clause-family adapters win
 
-- Higher precision on structurally distinct clause types — 7.8 (reporting fields) is checking for presence/absence of mandatory fields, while 6.2 (personnel competence) is checking for procedural/record evidence chains; these are different reasoning patterns, and task-specific LoRA modules generally outperform generalist ones exactly when tasks require different reasoning styles. [emergentmind](https://www.emergentmind.com/topics/task-specific-lora)
-- Easier debugging and targeted retraining — if your synthetic-eval metrics show poor recall specifically on 8.x (management system, more judgment-heavy), you can retrain just that adapter without touching the ones performing well on 7.8.
-- At scale, this is the standard production pattern — teams managing many LoRA adapters typically organize by task/domain specifically so each can be versioned, evaluated, and rolled back independently. [ertas](https://www.ertas.ai/blog/managing-lora-adapters-production-at-scale)
-- Downside: more moving parts in your provenance store (which adapter version fired on which document), and Ollama's native multi-adapter serving is less mature than vLLM's, which supports efficient multi-LoRA batching more natively. [proceedings.neurips](https://proceedings.neurips.cc/paper_files/paper/2024/file/747dc7c6566c74eb9a663bcd8d057c78-Paper-Conference.pdf)
+- Higher precision on structurally distinct clause types: 7.8 (reporting) checks field presence/absence; 6.2 (personnel) checks procedural evidence chains; these are different reasoning patterns.
+- Easier debugging and targeted retraining — retrain only the underperforming family.
+- Standard production pattern at scale — each adapter is versioned, evaluated, and rolled back independently.
+- Downside: more moving parts in provenance store; Ollama multi-adapter serving is less mature than vLLM.
 
-## Practical recommendation for your system
+## Concrete hyperparameter recommendations
 
-| Factor | Single adapter | Per-clause-family adapters |
+Based on 2025–2026 industry consensus for LoRA/QLoRA fine-tuning of 7B–8B class models:
+
+| Hyperparameter | Recommended value | Notes |
 |---|---|---|
-| Best for | v1 build, narrow scope (7.8.3/7.8.4 only) | v2+, once scope expands to clauses 4-8 |
-| Ops complexity | Low — one Modelfile, one adapter | Higher — adapter registry, routing logic |
-| Precision ceiling | Good if clause families are structurally similar | Higher, since each adapter specializes on distinct reasoning patterns  [emergentmind](https://www.emergentmind.com/topics/task-specific-lora) |
-| Serving stack fit | Ollama (as in your current Modelfile) | vLLM better suited for multi-LoRA batching  [proceedings.neurips](https://proceedings.neurips.cc/paper_files/paper/2024/file/747dc7c6566c74eb9a663bcd8d057c78-Paper-Conference.pdf) |
-| Debugging/retraining | Retrain whole adapter to fix any regression | Retrain only the underperforming clause family |
+| Rank `r` | **16** | Default for 90% of tasks. Increase to 32 if eval loss plateaus. Decrease to 8 for datasets < 500. |
+| Alpha `lora_alpha` | **32** | 2× the rank — standard scaling factor. |
+| Dropout `lora_dropout` | **0.1** | Prevents overfitting on small datasets (< 10K samples). Set to 0 for large datasets. |
+| Target modules | **all-linear** | Q, K, V, O, gate, up, down projections. Consistently outperforms Q+V-only targeting. |
+| Learning rate | **2e-4** | With cosine schedule and linear warmup. Range: 1e-4 to 3e-4. |
+| Batch size | **4–8** (per device) | Use gradient accumulation to reach effective batch size of 32–64. |
+| Epochs | **2–3** | Watch validation loss — stop if it climbs (catastrophic forgetting risk). |
+| Precision (final) | **bf16** | Use QLoRA (4-bit) for prototyping; switch to LoRA (bf16) for production. |
+| Optimizer | **AdamW 8-bit** | Memory-efficient. |
 
-Given that your own design doc already flags "which document types are in scope for v1" as unresolved, the practical path is to start with a single adapter scoped to test reports and calibration certificates (clauses 7.8.3/7.8.4), then split into per-family adapters only if your held-out synthetic evaluation shows a specific clause family (e.g., 8.x management-system judgment calls) underperforming relative to others.
+## Dataset sizing guidelines
 
-Do you want me to draft a v2 of the Modelfile with adapter-routing logic stubbed in (so it's ready to split later without a rewrite), or keep the current single-adapter version as final for now?
+| Dataset size | Expected outcome |
+|---|---|
+| 200–500 examples | Strong results for narrow tasks (single clause family) |
+| 500–1,000 examples | Recommended minimum for multi-clause classifier |
+| 1,000–5,000 examples | Complex domain adaptation across clauses 4–8 |
+| **Quality > quantity** | 200 expert-validated examples outperform 2,000 noisy ones |
+
+## Practical recommendation
+
+Start with a **single adapter** (r=16, alpha=32, all-linear, lr=2e-4) scoped to test reports and calibration certificates (clauses 7.8.3/7.8.4). Split into per-family adapters only if held-out synthetic evaluation shows a specific clause family (e.g., 8.x management-system judgment calls) underperforming relative to others.
+
+## Evaluation metrics
+
+| Metric | Target | How to measure |
+|---|---|---|
+| Accuracy | ≥ 85% | Overall correct code prediction |
+| Precision (per code) | ≥ 80% | TP / (TP + FP) per compliance code |
+| Recall (per code) | ≥ 75% | TP / (TP + FN) per compliance code |
+| F1 (weighted) | ≥ 80% | Macro or weighted across all five codes |
+| Format compliance | ≥ 98% | Valid JSON output with correct schema |
+| Blank/NA precision | ≥ 80% | Critical for audit-safe behavior |

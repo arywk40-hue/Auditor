@@ -1,108 +1,100 @@
-<img src="https://r2cdn.perplexity.ai/pplx-full-logo-primary-dark%402x.png" style="height:64px;margin-right:32px"/>
-
-# How to build a gold-standard dataset for fine-tuning this model
-
-To build a gold-standard fine-tuning dataset for this model, keep it **synthetic-only**, clause-granular, and shaped exactly like the NABL 219 / NAF-4 workflow, so the model learns to classify audit evidence without inventing final findings.[^1][^2]
+# Synthetic Dataset Guide — Gold-Standard Training Data for NABL/17025 Classifier
 
 ## Dataset goal
 
-Your dataset should teach the model one thing very well: given a retrieved sub-clause and a document excerpt, predict the correct NABL code and produce a tight, evidence-based rationale.[^1]
-Because NAF-4 is the real filing structure, the dataset should also train the model to prefill only the finding statement and clause reference, not the human-only fields like acceptance, corrective action, or root cause.[^1]
+Teach the model one thing: given a retrieved sub-clause and a document excerpt, predict the correct NABL 219 compliance code (`++`/`+`/`NC`/`NA`/`BLANK`) with an evidence-based rationale. The dataset must be **synthetic-only**, clause-granular, and shaped like the NABL 219 / NAF-4 workflow.
 
-## Gold-standard recipe
+## Generation methodology
 
-- Use **only synthetic documents** for training and fine-tuning, never real audit reports.[^1]
-- Generate examples at **sub-clause level**, not top-level clause level, because NABL 219 is checklist-based and assessor-facing at that granularity.[^1]
-- Cover all five outcomes: `++`, `+`, `NC`, `NA`, and `BLANK`, including plenty of `BLANK` cases so the model learns to stop when evidence is missing.[^2][^1]
-- Make every label reproducible by a human auditor from the text alone, with no hidden assumptions.
-- Store one example per row in a structured JSONL format.
+### Template-based structured generation
 
+Use a parameterized template approach (not free-form LLM prompting) to ensure label accuracy and coverage:
 
-## What each row should contain
+1. **Define a stochastic schema** per document type — each element (lab name, test date, equipment ID, etc.) is a random variable with a distribution or value range.
+2. **Sample parameters** — generate realistic but fake values from type-specific generators (lab name pools, date ranges, equipment ID formats).
+3. **Render document** — produce a structured text representation of the synthetic document.
+4. **Apply intentional discrepancies** — for each sub-clause being tested, systematically introduce (or omit) the relevant evidence.
+5. **Auto-label** — the label is deterministic based on what was introduced/omitted.
 
-A strong training row can look like this:
+### Multi-sample prompting for diversity
+
+For each clause-excerpt pair, generate 3–5 variants with different wording, document structure, and evidence presentation to prevent the model from memorizing surface forms.
+
+### Coverage requirements
+
+| Bucket | Sub-clauses | Target samples | Key discrepancy types |
+|---|---|---|---|
+| **Reporting — Test reports** | 7.8.1, 7.8.2, 7.8.3 | 200+ | Missing mandatory fields (title, method ID, authorizer, results, units), missing decision rule, ambiguous statement of conformity |
+| **Reporting — Calibration certs** | 7.8.1, 7.8.2, 7.8.4, 7.8.6 | 150+ | Missing MU, missing traceability evidence, missing environmental conditions, no decision rule |
+| **Reporting — Amendments** | 7.8.8 | 50+ | Unidentified changes, missing reason for amendment, no date on re-issue |
+| **Personnel** | 6.2.1–6.2.6 | 100+ | Missing authorization records, expired competence assessment, untrained personnel signing reports |
+| **Equipment & Traceability** | 6.4.1–6.4.13, 6.5.1–6.5.3 | 150+ | Uncalibrated equipment, missing calibration labels, expired calibration, no intermediate checks, broken traceability chain |
+| **Facilities & Environment** | 6.3.1–6.3.5 | 50+ | Missing environmental monitoring records, inadequate access control, cross-contamination risk |
+| **Contract Review** | 7.1.1–7.1.8 | 50+ | Missing documented contract review, deviation not communicated to customer, no decision rule agreement |
+| **Method Validation** | 7.2.1–7.2.2 | 80+ | Missing validation records, unverified methods, incorrect scope of validation |
+| **Sampling** | 7.3.1–7.3.3 | 40+ | No sampling plan, missing sampling location records, no MU estimate for sampling |
+| **Technical Records** | 7.5.1–7.5.2 | 60+ | Missing amendment trail, illegible records, unsigned technical records |
+| **Measurement Uncertainty** | 7.6.1–7.6.3 | 60+ | Missing MU budget, incorrect MU calculation, no MU for critical measurements |
+| **Quality Assurance** | 7.7.1–7.7.3 | 80+ | Missing PT/ILC participation, no QC charts, no inter-laboratory comparison |
+| **Complaints** | 7.9.1–7.9.7 | 40+ | No complaint procedure, missing complaint records, investigation not documented |
+| **Nonconforming Work** | 7.10.1–7.10.3 | 50+ | No NC procedure, missing NC log, corrective action not tracked to closure |
+| **Data Management** | 7.11.1–7.11.6 | 40+ | No data backup, missing software validation, uncontrolled spreadsheets |
+| **Management System** | 8.1–8.9 | 150+ | Missing internal audit records, no management review, no risk assessment, document control failures, corrective action system not functioning |
+
+**Total target:** ~1,500–2,000 high-quality synthetic examples for v1.
+
+### Label distribution target
+
+| Code | Target % | Rationale |
+|---|---|---|
+| `++` | 30% | Representative of well-run labs |
+| `+` | 20% | Common — minor observations are frequent |
+| `NC` | 25% | Core training signal — must include both Major and Minor |
+| `NA` | 10% | Important for clauses that genuinely don't apply |
+| `BLANK` | 15% | Critical — teaches the model to refuse when evidence is insufficient |
+
+## JSONL schema
 
 ```json
 {
-  "document_type": "calibration_certificate",
-  "clause_ref": "7.8.4",
-  "retrieved_clause_text": "...",
-  "document_excerpt": "...",
-  "compliance_code": "NC",
-  "rationale": "...",
-  "cited_excerpt": "...",
-  "confidence": 0.93,
-  "naf4_non_conformity_statement": "...",
-  "naf4_clause_no": "7.8.4"
+  "document_type": "test_report|calibration_certificate|sampling_report|technical_record|management_record",
+  "clause_ref": "7.8.3",
+  "retrieved_clause_text": "Full text of the sub-clause from ISO 17025...",
+  "document_excerpt": "Synthetic document text to classify...",
+  "compliance_code": "++|+|NC|NA|BLANK",
+  "nc_category": "Major|Minor|null",
+  "rationale": "Explanation linking evidence to code...",
+  "cited_excerpt": "Specific text from document_excerpt supporting the decision...",
+  "confidence": 0.95,
+  "naf4_non_conformity_statement": "Only populated if NC — draft finding statement...",
+  "naf4_clause_no": "7.8.3",
+  "generation_seed": 42,
+  "variant_id": 1
 }
 ```
 
-That structure matches your workflow because NABL 219 explicitly separates the checklist classification from the NAF-4 non-conformity form.[^1]
+## Quality checks
 
-## How to make it gold-standard
+- Every label must be reproducible from the clause text + document excerpt alone.
+- No synthetic document should resemble any real lab, customer, or personnel data.
+- No row mixes multiple unrelated clauses.
+- Held-out test set generated from different seeds than training set.
+- Manual spot-check of 10% of synthetic labels before dataset is finalized.
 
-- Write **labeling rules** first, before generating data.
-- Create a clause map from NABL 219 and ISO/IEC 17025 so each sample is tied to a precise sub-clause.[^2][^1]
-- Add synthetic variation in document style, wording, and format: scanned text, clean PDF text, incomplete forms, mixed headers, OCR noise.
-- Balance positive and negative examples so the model does not overpredict NC.
-- Include ambiguous cases where the correct label is `BLANK`, because that is a critical audit-safe behavior.[^1]
-- Have a second-pass human review for every synthetic label before it enters the training set.
+## Train/Validation/Test split
 
+| Split | % | Unique seeds | Purpose |
+|---|---|---|---|
+| Training | 70% | Seeds 0–999 | Fine-tuning |
+| Validation | 15% | Seeds 1000–1499 | Early stopping, hyperparameter tuning |
+| Test | 15% | Seeds 1500–1999 | Final evaluation (never seen during tuning) |
 
-## Recommended label rules
+Additional test sets for robustness evaluation:
+- Clean text (baseline)
+- OCR-noisy text (character transpositions, merged words)
+- Incomplete evidence (abrupt truncation)
+- Clause-confusable cases (near-matches between 7.8.3 and 7.8.4)
 
-| Label | When to use |
-| :-- | :-- |
-| `++` | The excerpt clearly satisfies the sub-clause with no remark needed [^1]. |
-| `+` | The excerpt satisfies the sub-clause, but a small remark or improvement note is justified [^1]. |
-| `NC` | The excerpt clearly violates the sub-clause [^1]. |
-| `NA` | The sub-clause truly does not apply to the document or lab context [^1]. |
-| `BLANK` | There is not enough evidence in the excerpt to decide [^1][^2]. |
+## Warning
 
-## Synthetic coverage plan
-
-Build examples across these buckets:
-
-- Reporting clauses like `7.8.3` and `7.8.4`.
-- Personnel clauses like `6.2.5` and `6.2.6`.
-- Equipment and traceability like `6.4.6` and `6.5.1`.
-- Management system clauses like `8.4`, `8.7`, and `8.8`.
-- NABL-specific comments like NABL 133, NABL 142, NABL 143, and NABL 163 where applicable.[^1]
-
-
-## Dataset quality checks
-
-- Every label must be supported by an explicit clause-to-evidence mapping.
-- No sample should require outside knowledge to understand.
-- No row should contain real lab, customer, or personnel data.
-- No row should mix multiple unrelated clauses unless the task is explicitly multi-label.
-- A held-out test split should be created from different synthetic generation seeds so the model cannot memorize surface forms.
-
-
-## Best practical split
-
-For v1, I would use:
-
-- 70% synthetic training.
-- 15% validation.
-- 15% held-out test.
-- Separate test sets for:
-- clean text,
-- OCR-noisy text,
-- incomplete evidence,
-- clause-confusable cases.
-
-That gives you a gold-standard benchmark for whether the fine-tune is actually helping or just memorizing templates.[^2][^1]
-
-## One important warning
-
-Do not generate training data by “mutating” real reports, even if names are removed. For your use case, the safer and cleaner path is fully synthetic generation from clause templates and audit patterns, because your design explicitly forbids real report harvesting into the fine-tuning corpus.[^1]
-
-I can next give you a **JSONL schema**, a **labeling guide**, or a **synthetic data generation prompt pack** for this dataset.
-
-<div align="center">⁂</div>
-
-[^1]: 202509020341-NABL-219-doc.pdf
-
-[^2]: IOE17025.pdf
-
+Do not generate training data by "mutating" real reports, even with names removed. The design explicitly forbids real report harvesting into the fine-tuning corpus. Use fully synthetic generation from clause templates and audit patterns only.
